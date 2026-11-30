@@ -8,6 +8,9 @@ reviewers or phone evaluators.
 - Erwin or a phone evaluator claims a waiting ticket. Claiming locks it to
   them, so two people never audit the same call. The person who claimed it, or
   Weng, can release it back to the queue.
+- Exception (AUTO_ASSIGN): tickets handled by Anthonette are claimed for Erwin
+  as soon as they're loaded, and stay locked to him. Nobody can claim or
+  release them, Weng included.
 - Opening a claimed ticket shows the call recording and transcript (fetched
   from Intercom by the app, so a phone evaluator needs no Intercom access), the
   conversation, and the audit form locked to the phone rubric. Saving the audit
@@ -20,7 +23,7 @@ this page (app.py).
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 
 import streamlit as st
 
@@ -35,7 +38,17 @@ ui.inject_style()
 
 RELEASE_ANY = "Weng Yee"  # besides the person who claimed it, who can release a claimed ticket
 QUEUE_ADMIN = "Weng Yee"  # the only one who sees Load phone tickets, Notify channel and Remove, for now
+# Tickets handled by these agents (matched on the agent's first name, as
+# Intercom shows it) are claimed for the named evaluator when loaded and stay
+# locked to them: no one else can claim them and no one can release them.
+AUTO_ASSIGN = {"anthonette": "Erwin Bagnol"}
 ss = st.session_state
+
+
+def _auto_holder(agent_name) -> str | None:
+    """The evaluator a ticket from this agent is locked to, or None."""
+    first = (str(agent_name or "").strip().split() or [""])[0].lower()
+    return AUTO_ASSIGN.get(first)
 
 is_reviewer = auth.is_signed_in()
 is_evaluator = evaluator_auth.is_signed_in()
@@ -182,7 +195,7 @@ if is_queue_admin:
         if st.button("Add to queue", key="pq_load_button", type="primary"):
             ids = _parse_ticket_ids(raw)
             already = {str(r["ticket_id"]) for r in queue}
-            rows, problems, no_call, skipped = [], [], [], []
+            rows, problems, no_call, skipped, auto = [], [], [], [], []
             for tid in ids:
                 if tid in already:
                     skipped.append(tid)
@@ -203,6 +216,9 @@ if is_queue_admin:
                     call_ids = []
                 if not call_ids:
                     no_call.append(tid)
+                holder = _auto_holder(agent)
+                if holder:
+                    auto.append(tid)
                 rows.append(
                     {
                         "ticket_id": tid,
@@ -211,6 +227,11 @@ if is_queue_admin:
                         "call_ids": call_ids,
                         "loaded_by": me,
                         **({"ticket_submitted_by": load_sb} if load_sb in TICKET_SUBMITTED_BY_OPTIONS else {}),
+                        **(
+                            {"claimed_by": holder, "claimed_at": datetime.now(timezone.utc).isoformat()}
+                            if holder
+                            else {}
+                        ),
                     }
                 )
             err = db.add_to_phone_queue(rows)
@@ -220,6 +241,11 @@ if is_queue_admin:
                 _flash("error", f"Could not add tickets: {err}")
             else:
                 parts = [f"Added {len(rows)} ticket{'s' if len(rows) != 1 else ''} to the queue."]
+                if auto:
+                    parts.append(
+                        f"{len(auto)} handled by Anthonette, assigned to Erwin: "
+                        + ", ".join(f"#{t}" for t in auto) + "."
+                    )
                 if skipped:
                     parts.append(f"{len(skipped)} already in the queue.")
                 if no_call:
@@ -286,7 +312,10 @@ with t_wait:
             + (f" · {r['ticket_submitted_by']}" if r.get("ticket_submitted_by") else "")
             + ("" if r.get("call_ids") else " · no call found")
         )
-        if c[3].button("Claim & open", key=f"pq_claim_{tid}", type="primary", use_container_width=True):
+        locked_to = _auto_holder(r.get("agent_name"))
+        if locked_to and locked_to != me:
+            c[3].caption(f"For {locked_to.split()[0]} only")
+        elif c[3].button("Claim & open", key=f"pq_claim_{tid}", type="primary", use_container_width=True):
             err = db.claim_phone_ticket(tid, me)
             if err:
                 _flash("error", f"#{tid}: {err}")
@@ -309,13 +338,16 @@ with t_claimed:
         c = st.columns([2, 3, 2, 2, 1])
         c[0].markdown(f"**#{tid}**")
         c[1].write(r.get("agent_name") or "Unknown agent")
-        c[2].caption(f"{'You' if holder == me else holder} · since {_fmt(r.get('claimed_at'))}")
+        locked = _auto_holder(r.get("agent_name")) == holder
+        c[2].caption(
+            f"{'You' if holder == me else holder} · {'assigned' if locked else 'since'} {_fmt(r.get('claimed_at'))}"
+        )
         if (holder == me or is_reviewer) and c[3].button(
             "Open" if holder == me else "View", key=f"pq_open_{tid}", use_container_width=True
         ):
             ss["pq_open_ticket"] = tid
             st.rerun()
-        if (holder == me or me == RELEASE_ANY) and c[4].button("Release", key=f"pq_release_{tid}"):
+        if not locked and (holder == me or me == RELEASE_ANY) and c[4].button("Release", key=f"pq_release_{tid}"):
             err = db.release_phone_ticket(tid)
             _flash("error", err) if err else _flash("ok", f"Released #{tid} back to the queue.")
             st.rerun()
