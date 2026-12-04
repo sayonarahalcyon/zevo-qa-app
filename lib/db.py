@@ -12,6 +12,7 @@ store). Tables mirror the original collections 1:1 — see sql/schema.sql:
   evaluation_signoffs      -- agent sign-off on each evaluation (id = qa_entries.id)
   evaluators               -- phone-only evaluators (Phone Queue sign-in)
   phone_queue              -- phone tickets loaded for evaluation (id = Intercom conversation id)
+  assigned_tickets         -- ticket submitted directly to another reviewer for evaluation (id = Intercom conversation id)
   calibration_sessions     -- calibration: one phone ticket scored by several evaluators
   calibration_scores       -- each evaluator's calibration score (never counted in stats)
   audit_drafts             -- autosaved, not-yet-submitted QA audit forms (one per ticket + author)
@@ -777,6 +778,68 @@ def mark_phone_tickets_notified(ticket_ids: list[str]) -> str | None:
             "ticket_id", [str(t) for t in ticket_ids]
         ).execute()
         list_phone_queue.clear()
+        return None
+    except Exception as e:
+        return str(e)
+
+
+# ---------- assigned tickets ----------
+# A ticket pushed directly from one reviewer to another for evaluation,
+# bypassing the normal weekly pull/quota entirely -- e.g. "Manually log a
+# ticket" on Weekly QA Batch, submitted straight to Erwin with the escalated
+# flag already set. See sql/migrations/2026_12_04_assigned_tickets.sql.
+
+@st.cache_data(ttl=15, show_spinner=False)
+def list_assigned_tickets() -> list[dict] | None:
+    """All assigned tickets, or None if the table doesn't exist yet (the SQL
+    migration hasn't been run), so the page can say so instead of looking empty."""
+    db = get_client()
+    if not db:
+        return None
+    try:
+        res = db.table("assigned_tickets").select("*").limit(500).execute()
+        return res.data or []
+    except Exception:
+        return None
+
+
+def assign_ticket(ticket_id: str, ticket_url: str, agent_name: str, assigned_by: str, assigned_to: str) -> str | None:
+    """Pushes a ticket to `assigned_to` for evaluation. Returns None on
+    success, or an error message."""
+    db = get_client()
+    if not db:
+        return "Database is not connected — check the Supabase URL/key in Secrets."
+    try:
+        db.table("assigned_tickets").upsert(
+            {
+                "ticket_id": str(ticket_id),
+                "ticket_url": ticket_url,
+                "agent_name": agent_name,
+                "assigned_by": assigned_by,
+                "assigned_to": assigned_to,
+                "assigned_at": datetime.now(timezone.utc).isoformat(),
+            },
+            on_conflict="ticket_id",
+        ).execute()
+        list_assigned_tickets.clear()
+        return None
+    except Exception as e:
+        msg = str(e)
+        if "does not exist" in msg:
+            return (
+                "The assigned-tickets table isn't set up in the database yet. Run "
+                "sql/migrations/2026_12_04_assigned_tickets.sql in the Supabase SQL editor."
+            )
+        return msg
+
+
+def remove_assigned_ticket(ticket_id: str) -> str | None:
+    db = get_client()
+    if not db:
+        return "Database is not connected — check the Supabase URL/key in Secrets."
+    try:
+        db.table("assigned_tickets").delete().eq("ticket_id", str(ticket_id)).execute()
+        list_assigned_tickets.clear()
         return None
     except Exception as e:
         return str(e)
