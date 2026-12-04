@@ -14,7 +14,7 @@ import streamlit.components.v1 as components
 
 from lib import activity, auth, db, sampling, ui, weeks
 from lib.intercom_client import IntercomError, conversation_url, get_conversation, search_conversations
-from lib.ticket_view import render_ticket
+from lib.ticket_view import learn_agents_from_conversation, render_ticket
 
 st.set_page_config(page_title="Weekly QA Batch — ZEVO Quality Evaluation", page_icon=ui.LOGO_URL, layout="wide")
 ui.inject_style()
@@ -331,7 +331,8 @@ with st.container(border=True):
         "Paste the ticket ID or its Intercom link below."
     )
     ss.setdefault("manual_open_ticket_id", None)
-    mc1, mc2 = st.columns([4, 1])
+    is_erwin = auth.current_reviewer() == "Erwin Bagnol"
+    mc1, mc2, mc3 = st.columns([3, 1, 1.6])
     manual_raw = mc1.text_input(
         "Ticket ID or Intercom link",
         key="manual_ticket_input",
@@ -348,6 +349,75 @@ with st.container(border=True):
             ss["batch_open_ticket_id"] = None
             ss["qs_current_ticket_id"] = None
             st.rerun()
+    if not is_erwin and mc3.button(
+        "Submit to Erwin ✓ escalated", use_container_width=True, key="manual_submit_erwin_button"
+    ):
+        digits = re.findall(r"\d+", manual_raw or "")
+        manual_id = digits[-1] if digits else ""
+        if not manual_id:
+            st.error("Couldn't find a ticket ID in that — paste the numeric ID or the full Intercom link.")
+        else:
+            try:
+                with st.spinner(f"Loading conversation #{manual_id}…"):
+                    convo = get_conversation(manual_id)
+            except IntercomError as e:
+                st.error(f"Could not load conversation #{manual_id}: {e}")
+                convo = None
+            if convo:
+                seen = learn_agents_from_conversation(convo)
+                agent_name = next(
+                    (n for aid, n in seen.items() if str(aid) == str(convo.get("admin_assignee_id"))), ""
+                )
+                err = db.assign_ticket(
+                    manual_id, conversation_url(manual_id), agent_name, auth.current_reviewer(), "Erwin Bagnol"
+                )
+                if err:
+                    st.error(f"Could not submit #{manual_id} to Erwin: {err}")
+                else:
+                    st.success(f"Submitted #{manual_id} to Erwin for evaluation, escalated.")
+                    ss.pop("manual_ticket_input", None)
+                st.rerun()
+
+    if not is_erwin:
+        _done_ids = {str(e.get("id")) for e in db.list_qa_entries()}
+        pending_mine = [
+            a
+            for a in (db.list_assigned_tickets() or [])
+            if a.get("assigned_to") == "Erwin Bagnol" and str(a["ticket_id"]) not in _done_ids
+        ]
+        if pending_mine:
+            with st.expander(f"Submitted to Erwin, still pending ({len(pending_mine)})"):
+                for a in sorted(pending_mine, key=lambda r: r.get("assigned_at") or ""):
+                    tid = str(a["ticket_id"])
+                    rc1, rc2 = st.columns([5, 1])
+                    rc1.caption(f"#{tid} · {a.get('agent_name') or 'Unknown agent'}")
+                    if rc2.button("Cancel", key=f"cancel_assign_{tid}"):
+                        err = db.remove_assigned_ticket(tid)
+                        if err:
+                            st.error(err)
+                        st.rerun()
+
+if is_erwin:
+    _done_ids2 = {str(e.get("id")) for e in db.list_qa_entries()}
+    pending_assigned = [
+        a
+        for a in (db.list_assigned_tickets() or [])
+        if a.get("assigned_to") == "Erwin Bagnol" and str(a["ticket_id"]) not in _done_ids2
+    ]
+    if pending_assigned:
+        with st.container(border=True):
+            st.subheader(f"📥 Assigned to you ({len(pending_assigned)})")
+            st.caption("Submitted by another reviewer for you to evaluate — escalated, same rubric.")
+            for a in sorted(pending_assigned, key=lambda r: r.get("assigned_at") or ""):
+                tid = str(a["ticket_id"])
+                rc1, rc2, rc3 = st.columns([2, 4, 1])
+                rc1.markdown(f"**#{tid}**")
+                rc2.caption(f"{a.get('agent_name') or 'Unknown agent'} · from {a.get('assigned_by') or '—'}")
+                if rc3.button("Open", key=f"assigned_open_{tid}", use_container_width=True):
+                    ss["manual_open_ticket_id"] = tid
+                    ss["batch_open_ticket_id"] = None
+                    ss["qs_current_ticket_id"] = None
+                    st.rerun()
 
 st.write("")
 st.divider()
