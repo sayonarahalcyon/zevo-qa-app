@@ -76,8 +76,12 @@ def render_ticket(
     show_form: bool = True,
     form_note: str = "",
     default_submitted_by: str | None = None,
+    agent_override: str | None = None,
 ) -> None:
-    """force_phone: the ticket came from the Phone Queue, so the audit form is
+    """agent_override: the agent to pre-fill on the audit form instead of
+    Intercom's assignee (the Phone Queue passes its corrected agent name).
+
+    force_phone: the ticket came from the Phone Queue, so the audit form is
     locked to the phone rubric. evaluator_mode: a phone evaluator (no Intercom
     access, no reviewer tools) is looking at it, so the Intercom link and the
     Mark reviewed button are left out."""
@@ -137,7 +141,9 @@ def render_ticket(
         if form_note:
             st.info(form_note)
         return
-    guessed_agent = next((n for aid, n in seen.items() if str(aid) == str(convo.get("admin_assignee_id"))), "")
+    guessed_agent = agent_override or next(
+        (n for aid, n in seen.items() if str(aid) == str(convo.get("admin_assignee_id"))), ""
+    )
     render_qa_form(
         convo,
         ticket_url or conversation_url(ticket_id),
