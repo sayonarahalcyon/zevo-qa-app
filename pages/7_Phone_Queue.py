@@ -11,6 +11,10 @@ reviewers or phone evaluators.
 - Exception (AUTO_ASSIGN): tickets handled by Anthonette are claimed for Erwin
   as soon as they're loaded, and stay locked to him. Nobody can claim or
   release them, Weng included.
+- Weng can correct the agent on a waiting or claimed ticket (Intercom's
+  assignee isn't always the agent who made the call). The audit form starts
+  from the corrected name, so the audit lands on that agent's dashboard.
+  Setting it to Anthonette on a waiting ticket assigns it to Erwin.
 - Opening a claimed ticket shows the call recording and transcript (fetched
   from Intercom by the app, so a phone evaluator needs no Intercom access), the
   conversation, and the audit form locked to the phone rubric. Saving the audit
@@ -155,6 +159,7 @@ if open_id:
             show_form=show_form,
             form_note=note,
             default_submitted_by=row.get("ticket_submitted_by"),
+            agent_override=row.get("agent_name") or None,
         )
     except IntercomError as e:
         st.error(f"Could not load conversation #{open_id}: {e}")
@@ -287,6 +292,45 @@ if is_queue_admin:
     st.write("")
 
 
+def _agent_cell(cell, r: dict) -> None:
+    """The agent's name; for Weng, a popover to correct it."""
+    tid = str(r["ticket_id"])
+    name = r.get("agent_name") or ""
+    if not is_queue_admin:
+        cell.write(name or "Unknown agent")
+        return
+    with cell.popover(f"{name or 'Unknown agent'} ✏️"):
+        roster = sorted({a["name"] for a in db.list_agents() if a.get("name")} | ({name} if name else set()))
+        new = st.selectbox(
+            "Agent who handled this call",
+            roster,
+            index=roster.index(name) if name in roster else None,
+            placeholder="Choose or type a name",
+            accept_new_options=True,
+            key=f"pq_agent_pick_{tid}",
+        )
+        if st.button("Save agent", key=f"pq_agent_save_{tid}", type="primary"):
+            new = (new or "").strip()
+            if not new:
+                _flash("error", f"#{tid}: choose an agent first.")
+            elif new == name:
+                _flash("ok", f"#{tid} is already under {new}.")
+            else:
+                err = db.update_phone_queue_agent(tid, new)
+                if err:
+                    _flash("error", f"#{tid}: {err}")
+                else:
+                    text = f"#{tid} is now under {new}."
+                    holder = _auto_holder(new)
+                    if holder and not r.get("claimed_by"):
+                        if not db.claim_phone_ticket(tid, holder):
+                            text += f" Assigned to {holder.split()[0]}."
+                    elif r.get("claimed_by"):
+                        text += f" If {r['claimed_by'].split()[0]} already started it, they should check the Agent Name on the form."
+                    _flash("ok", text)
+            st.rerun()
+
+
 # ---------- the queue ----------
 waiting = sorted([r for r in queue if _status(r) == "waiting"], key=lambda r: r.get("loaded_at") or "")
 claimed = sorted([r for r in queue if _status(r) == "claimed"], key=lambda r: r.get("claimed_at") or "")
@@ -306,7 +350,7 @@ with t_wait:
         tid = str(r["ticket_id"])
         c = st.columns([2, 3, 2, 2, 1])
         c[0].markdown(f"**#{tid}**")
-        c[1].write(r.get("agent_name") or "Unknown agent")
+        _agent_cell(c[1], r)
         c[2].caption(
             f"Loaded {_fmt(r.get('loaded_at'))}"
             + (f" · {r['ticket_submitted_by']}" if r.get("ticket_submitted_by") else "")
@@ -337,7 +381,7 @@ with t_claimed:
         holder = r.get("claimed_by")
         c = st.columns([2, 3, 2, 2, 1])
         c[0].markdown(f"**#{tid}**")
-        c[1].write(r.get("agent_name") or "Unknown agent")
+        _agent_cell(c[1], r)
         locked = _auto_holder(r.get("agent_name")) == holder
         c[2].caption(
             f"{'You' if holder == me else holder} · {'assigned' if locked else 'since'} {_fmt(r.get('claimed_at'))}"
