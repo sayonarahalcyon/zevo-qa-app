@@ -755,6 +755,20 @@ def claim_phone_ticket(ticket_id: str, who: str) -> str | None:
         return str(e)
 
 
+def update_phone_queue_agent(ticket_id: str, agent_name: str) -> str | None:
+    """Corrects the agent on a queued ticket (Intercom's assignee isn't always
+    the agent who made the call). The audit form starts from this name."""
+    db = get_client()
+    if not db:
+        return "Database is not connected — check the Supabase URL/key in Secrets."
+    try:
+        db.table("phone_queue").update({"agent_name": agent_name}).eq("ticket_id", str(ticket_id)).execute()
+        list_phone_queue.clear()
+        return None
+    except Exception as e:
+        return str(e)
+
+
 def release_phone_ticket(ticket_id: str) -> str | None:
     db = get_client()
     if not db:
