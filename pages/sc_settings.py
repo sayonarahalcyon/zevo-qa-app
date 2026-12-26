@@ -36,6 +36,15 @@ with st.container(border=True):
         st.error(f"Could not save: {err}") if err else st.rerun()
 
 with st.container(border=True):
+    st.subheader("Year-end reviews")
+    st.caption("Weng and Kristine write reviews; each person sees their own once it's shared with them.")
+    rv_on = bool(sc.get_settings().get("reviews_team_leads"))
+    new_rv = st.toggle("Team leads can read their own team's shared reviews", value=rv_on, key="sc_set_rv_tls")
+    if new_rv != rv_on:
+        err = sc.set_setting("reviews_team_leads", new_rv)
+        st.error(f"Could not save: {err}") if err else st.rerun()
+
+with st.container(border=True):
     st.subheader("Scorecard metrics")
     st.caption("Each metric is entered by hand until its own section is built, then it fills in automatically.")
     src = {"qa": ("QA section, monthly average", "Automatic"), "csat": ("Entered by manager", "Section coming"),
