@@ -39,6 +39,19 @@ NOT_REQUIRED = "not_required"
 # How many pending evaluations are opened at once at the top of My Dashboard.
 MAX_SHOWN = 10
 
+# Hover text for the overview tiles and columns.
+HELP_WAITING = (
+    "Evaluations that still need the agent's sign-off: never signed, or edited after signing. "
+    "Test audits and evaluations from before sign-off started are not counted."
+)
+HELP_SIGNED = (
+    "Evaluations (not people) that are signed and have not been edited since. "
+    "An edit moves one back to Waiting."
+)
+HELP_AGENTS = "Number of different agents with at least one evaluation waiting for their sign-off."
+HELP_DAYS = "Days since the evaluation was logged in the app, not since the evaluation date. 0 means today."
+HELP_WHY = "New: never signed. Edited after signing: a reviewer changed it, so it needs a new sign-off."
+
 
 def _parse(ts) -> datetime | None:
     """ISO text (naive means UTC) to an aware UTC datetime, or None."""
@@ -202,10 +215,10 @@ def render_panel(team_agents: list[dict] | None = None, *, key_prefix: str = "si
         (e, lookup[e["id"]]) for e in entries if state(e, lookup.get(e["id"])) == SIGNED
     ]
     c1, c2, c3 = st.columns(3)
-    c1.metric("Waiting for sign-off", len(waiting))
-    c2.metric("Signed off", len(signed_rows))
+    c1.metric("Waiting for sign-off", len(waiting), help=HELP_WAITING)
+    c2.metric("Signed off", len(signed_rows), help=HELP_SIGNED)
     waiting_agents = {e.get("agent_name") for e in waiting}
-    c3.metric("Agents with something waiting", len(waiting_agents))
+    c3.metric("Agents with something waiting", len(waiting_agents), help=HELP_AGENTS)
     if team_agents is not None and not entries:
         st.caption("No evaluations on file for your team yet.")
 
@@ -231,7 +244,15 @@ def render_panel(team_agents: list[dict] | None = None, *, key_prefix: str = "si
         )
         if agent_pick != "All agents":
             df = df[df["Agent"] == agent_pick]
-        st.dataframe(df, use_container_width=True, hide_index=True)
+        st.dataframe(
+            df,
+            use_container_width=True,
+            hide_index=True,
+            column_config={
+                "Days waiting": st.column_config.NumberColumn(help=HELP_DAYS),
+                "Why": st.column_config.TextColumn(help=HELP_WHY),
+            },
+        )
     else:
         st.success("Nothing is waiting. Every evaluation that needs a sign-off has one.")
 
