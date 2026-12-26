@@ -100,27 +100,21 @@ div[data-testid="stMetricValue"] p {
     font-variant-numeric: tabular-nums;
 }
 
-/* ---- sidebar: highlight the current page with a green rail ---- */
+/* ---- sidebar (navy, see .streamlit/config.toml): current page highlighted ---- */
 [data-testid="stSidebarNavLink"] {
     border-radius: 8px;
 }
 [data-testid="stSidebarNavLink"][aria-current="page"] {
-    background-color: var(--qa-accent-soft) !important;
-    position: relative;
-}
-[data-testid="stSidebarNavLink"][aria-current="page"]::before {
-    content: "";
-    position: absolute;
-    left: -8px;
-    top: 6px;
-    bottom: 6px;
-    width: 3px;
-    border-radius: 2px;
-    background: var(--qa-accent);
+    background-color: #2D6A9F !important;
 }
 [data-testid="stSidebarNavLink"][aria-current="page"] span,
 [data-testid="stSidebarNavLink"][aria-current="page"] p {
-    color: var(--qa-accent) !important;
+    color: #ffffff !important;
+    font-weight: 600;
+}
+[data-testid="stNavSectionHeader"] {
+    color: #9DB2CC !important;
+    letter-spacing: 0.06em;
 }
 
 /* ---- result pills — see result_badge_md() ---- */

@@ -66,14 +66,13 @@ def render_auth(container) -> None:
                 db.record_login("reviewer", name, name)
                 persist.remember("reviewer", name, name)
                 activity.reset()
-                # Reviewers sign in to pull and score tickets, and that tool
-                # lives on Weekly QA Batch (not wherever they happened to sign
-                # in from) — send them straight there instead of just rerunning.
-                st.switch_page("pages/1_Weekly_QA_Batch.py")
+                # The hub (app.py) rebuilds the menu for a signed-in reviewer
+                # and opens its default page, the Scorecard team overview.
+                st.rerun()
             else:
                 container.error("Wrong password.")
     container.caption(
-        "Only Erwin, Weng, and Kristine have edit access — everyone else can view the app read-only."
+        "Reviewer sign-in is for Erwin, Weng and Kristine."
     )
 
 
