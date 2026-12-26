@@ -111,6 +111,9 @@ def _connect_spreadsheet():
 
 
 def _get_worksheet():
+    from lib import viewas
+    if viewas.active():
+        return None
     try:
         return _connect_worksheet()
     except Exception:
@@ -281,6 +284,9 @@ def _dispute_to_row(d: dict, entry: dict | None) -> list:
 def _get_tab(title: str, header: list):
     """The named tab of the backup spreadsheet, created (with its header and
     filter) if it isn't there yet. None if the sheet isn't reachable."""
+    from lib import viewas
+    if viewas.active():
+        return None
     try:
         sh = _connect_spreadsheet()
     except Exception:

@@ -53,6 +53,9 @@ def build_message(tickets: list[dict], total_waiting: int | None = None) -> str:
 
 def post(text: str) -> str | None:
     """Posts to the channel. Returns None on success, or an error message."""
+    from lib import viewas
+    if viewas.active():
+        return viewas.READ_ONLY_MESSAGE
     url = webhook_url()
     if not url:
         return "Slack isn't connected yet (no webhook in Secrets)."

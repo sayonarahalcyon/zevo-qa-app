@@ -44,9 +44,17 @@ def _create_client() -> Client:
 
 def get_client() -> Client | None:
     try:
-        return _create_client()
+        client = _create_client()
     except Exception:
         return None
+    # While Weng is using "View as" (lib/viewas.py), reads work but every write is refused.
+    try:
+        if st.session_state.get("hub_view_as"):
+            from lib.viewas import ReadOnlyClient
+            return ReadOnlyClient(client)
+    except Exception:
+        pass
+    return client
 
 
 # ---------- agents ----------
