@@ -1,9 +1,14 @@
 [theme]
 base = "light"
-primaryColor = "#14a173"
-backgroundColor = "#f3f6f5"
+primaryColor = "#2D6A9F"
+backgroundColor = "#F4F7FC"
 secondaryBackgroundColor = "#ffffff"
-textColor = "#14201b"
+textColor = "#1C2B3D"
+
+[theme.sidebar]
+backgroundColor = "#1C3A5E"
+secondaryBackgroundColor = "#24466E"
+textColor = "#E8F0F9"
 
 [server]
 enableStaticServing = true
