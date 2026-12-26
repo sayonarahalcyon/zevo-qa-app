@@ -1,18 +1,20 @@
 """Sign in: the hub's one front door.
 
-Reuses each existing sign-in (lib/agent_auth, lib/team_lead_auth, lib/auth,
-lib/evaluator_auth) so passwords, hashing and the sign-in log work exactly as
-before. app.py shows this page alone until someone is signed in.
+Reuses each existing sign-in (lib/agent_auth, lib/team_lead_auth, lib/auth) so
+passwords, hashing and the sign-in log work exactly as before. app.py shows this
+page alone until someone is signed in. Phone evaluators are not offered here:
+they keep signing in from their own Phone_Evaluator link, which goes straight
+to the Phone Queue and Calibration.
 """
 
 import streamlit as st
 
-from lib import agent_auth, auth, evaluator_auth, team_lead_auth, ui
+from lib import agent_auth, auth, team_lead_auth, ui
 
 st.set_page_config(page_title="Sign in · ZEVO Performance Hub", page_icon=":material/insights:", layout="wide")
 ui.inject_style()
 
-ROLES = ["Agent", "Team lead", "Reviewer", "Phone evaluator"]
+ROLES = ["Agent", "Team lead", "Reviewer"]
 
 left, mid, right = st.columns([1, 2, 1])
 with mid:
@@ -32,8 +34,6 @@ with mid:
         elif role == "Team lead":
             team_lead_auth.render_sign_in()
             st.caption("Same password as your Team Lead Dashboard.")
-        elif role == "Reviewer":
-            auth.render_auth(st)
         else:
-            evaluator_auth.render_sign_in()
+            auth.render_auth(st)
     st.caption("Forgot your password? Ask Kristine or Weng to reset it.")
