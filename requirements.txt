@@ -1,4 +1,5 @@
-streamlit>=1.38
+streamlit>=1.46
+altair>=5.0
 supabase>=2.6
 anthropic>=0.34
 requests>=2.31

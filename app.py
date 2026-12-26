@@ -1,38 +1,32 @@
-"""Ticket QA Sampler — entrypoint / page router.
+"""ZEVO Performance Hub: entrypoint and page router.
 
-The actual "Quick Sample" page lives in pages/0_Home.py; this file just
-declares the pages and their sidebar titles (via st.navigation) so the
-nav labels aren't tied to file names. See README.md for setup, and
-sql/schema.sql for the Supabase tables this app expects.
+The Scorecard is the home of the hub; QA (everything the ZEVO QA app did) is
+a section inside it; CSAT, Schedule Adherence and Slack House Rules are
+"coming soon" sections that will feed the scorecard as they're built.
+
+Who sees what (the pages not listed simply aren't registered for them):
+  not signed in   -> Sign in only (plus the phone evaluators' own sign-in link)
+  reviewer        -> every Scorecard and QA page; Roster and Settings for Weng and Kristine
+  team lead       -> Team overview and Agent scorecards for their team, Team Lead Dashboard
+  agent           -> My scorecard, My Dashboard
+  phone evaluator -> Phone Queue and Calibration only (unchanged)
+See README.md for setup and sql/schema.sql for the tables.
 """
 
 from urllib.parse import urlparse
 
 import streamlit as st
 
-from lib import agent_auth, auth, evaluator_auth, persist, team_lead_auth
+from lib import activity, agent_auth, auth, evaluator_auth, persist, team_lead_auth
+from lib import scorecard as sc
 
-home = st.Page("pages/0_Home.py", title="Home", icon="🏠", default=True)
-weekly = st.Page("pages/1_Weekly_QA_Batch.py", title="Weekly QA Batch", icon="📅")
-qa_log = st.Page("pages/2_QA_Log.py", title="QA Log", icon="📋")
-historical = st.Page("pages/3_Historical_Log.py", title="Historical Log", icon="🗄️")
-my_dashboard = st.Page("pages/4_My_Dashboard.py", title="My Dashboard", icon="🙋")
-questions_disputes = st.Page("pages/5_Questions_Disputes.py", title="Questions & Disputes", icon="❓")
-team_lead_dashboard = st.Page("pages/6_Team_Lead_Dashboard.py", title="Team Lead Dashboard", icon="🧑‍💼")
-phone_queue = st.Page("pages/7_Phone_Queue.py", title="Phone Queue", icon="📞")
-calibration = st.Page("pages/8_Calibration.py", title="Calibration", icon="🎯")
-
-TEAM_LEAD_LINK_PATH = "Team_Lead_Dashboard"  # the dashboard's own address, shared with team leads
-AGENT_LINK_PATH = "My_Dashboard"  # My Dashboard's own address, shared with agents
 EVALUATOR_LINK_PATH = "Phone_Evaluator"  # phone evaluators' sign-in page, shared with them
+OLD_LINKS = {"My_Dashboard": "Agent", "Team_Lead_Dashboard": "Team lead"}  # links people already have
 
 
 def opened_from_link(path_name: str) -> bool:
-    """True for the whole session if it began at that page's own address
-    (e.g. .../Team_Lead_Dashboard or .../My_Dashboard). The address is read once,
-    on the first run, because the address in the browser changes as the page
-    changes. If this Streamlit version can't report the address, this is simply
-    False and the sidebar behaves as before."""
+    """True for the whole session if it began at that page's own address. Read
+    once, on the first run, because the address changes as the page changes."""
     ss = st.session_state
     if "opened_path" not in ss:
         path = ""
@@ -44,84 +38,128 @@ def opened_from_link(path_name: str) -> bool:
     return ss["opened_path"] == path_name
 
 
-def dashboard_only_pages(file: str, title: str, icon: str, url_path: str) -> list:
-    """Keep one dashboard at its own address, with the default page ("/") just
-    forwarding to it, so the sidebar can be hidden completely."""
-    dashboard = st.Page(file, title=title, icon=icon, url_path=url_path)
-
-    def forward_to_dashboard():
-        st.switch_page(dashboard)
-
-    return [st.Page(forward_to_dashboard, title=title, url_path="start", default=True), dashboard]
+def coming_soon(title: str, blurb: str):
+    def page():
+        st.markdown(f"<h1 style='margin-bottom:0'>{title}</h1>", unsafe_allow_html=True)
+        st.caption("Coming soon")
+        st.info(blurb + " Until then, its rating is entered monthly in Scorecard › Enter ratings.")
+    page.__name__ = "soon_" + title.lower().replace(" ", "_")
+    return page
 
 
-# Team leads and agents each get a dashboard-only app, in two cases:
-#   1. They opened their dashboard's own link (.../Team_Lead_Dashboard or
-#      .../My_Dashboard): they see only that page, signed in or not, and signing
-#      out keeps it that way.
-#   2. They signed in to their dashboard from the normal app: from then on the
-#      sidebar shows only their dashboard until they sign out.
-# The other pages simply aren't registered for them, so they can't be opened
-# from the sidebar. A person who is also signed in as a reviewer (Kristine is
-# both) keeps the full list, since the reviewer pages are theirs to use.
-# Reviewers and phone evaluators stay signed in across a reload or a dropped
-# connection (cookie + app_sessions, see lib/persist.py).
 persist.restore()
+st.session_state["app_entry_ran"] = True  # lets the QA dashboard pages tell they were opened through this file
 
-st.session_state["app_entry_ran"] = True  # lets the dashboard pages tell they were opened through this file
+# ---------- pages ----------
+P = st.Page
+signin = P("pages/sc_signin.py", title="Sign in", icon=":material/login:", url_path="sign_in")
+sc_overview = P("pages/sc_overview.py", title="Team overview", icon=":material/groups:", url_path="team_overview")
+sc_my = P("pages/sc_my.py", title="My scorecard", icon=":material/insights:", url_path="my_scorecard")
+sc_card = P("pages/sc_card.py", title="Agent scorecards", icon=":material/badge:", url_path="agent_scorecards")
+sc_enter = P("pages/sc_enter.py", title="Enter ratings", icon=":material/edit_note:", url_path="enter_ratings")
+sc_roster = P("pages/sc_roster.py", title="Roster", icon=":material/list_alt:", url_path="roster")
+sc_settings = P("pages/sc_settings.py", title="Settings", icon=":material/settings:", url_path="settings")
 
-all_pages = [home, weekly, phone_queue, calibration, qa_log, questions_disputes, historical, my_dashboard, team_lead_dashboard]
+qa_home = P("pages/0_Home.py", title="QA overview", icon="🏠")
+weekly = P("pages/1_Weekly_QA_Batch.py", title="Weekly QA Batch", icon="📅")
+qa_log = P("pages/2_QA_Log.py", title="QA Log", icon="📋")
+historical = P("pages/3_Historical_Log.py", title="Historical Log", icon="🗄️")
+my_dashboard = P("pages/4_My_Dashboard.py", title="My QA dashboard", icon="🙋")
+questions_disputes = P("pages/5_Questions_Disputes.py", title="Questions & Disputes", icon="❓")
+team_lead_dashboard = P("pages/6_Team_Lead_Dashboard.py", title="Team Lead Dashboard", icon="🧑‍💼")
+phone_queue = P("pages/7_Phone_Queue.py", title="Phone Queue", icon="📞")
+calibration = P("pages/8_Calibration.py", title="Calibration", icon="🎯")
+
+coming = [
+    P(coming_soon("CSAT", "CSAT will get its own section here and fill the scorecard's CSAT rating automatically."),
+      title="CSAT", icon=":material/sentiment_satisfied:", url_path="csat"),
+    P(coming_soon("Schedule Adherence", "Schedule Adherence will get its own section here."),
+      title="Schedule Adherence", icon=":material/event_available:", url_path="schedule_adherence"),
+    P(coming_soon("Slack House Rules", "Slack House Rules Adherence will get its own section here."),
+      title="Slack House Rules", icon=":material/forum:", url_path="slack_house_rules"),
+]
+
+reviewer = auth.current_reviewer()
+lead = team_lead_auth.current_team_lead()
+agent = agent_auth.current_agent()
+evaluator = evaluator_auth.current_evaluator()
 kwargs = {}
 
-if auth.is_signed_in():
-    pages = all_pages
-elif evaluator_auth.is_signed_in():
-    # A phone evaluator (e.g. the third-party evaluator) sees only the Phone
-    # Queue and Calibration; nothing else is registered for them.
-    evaluator_queue = st.Page("pages/7_Phone_Queue.py", title="Phone Queue", icon="📞", default=True)
-    pages = [evaluator_queue, st.Page("pages/8_Calibration.py", title="Calibration", icon="🎯")]
+if reviewer:
+    scorecard = [P("pages/sc_overview.py", title="Team overview", icon=":material/groups:",
+                   url_path="team_overview", default=True), sc_card]
+    if sc.can_enter_ratings():
+        scorecard.append(sc_enter)
+    if sc.is_manager():
+        scorecard.append(sc_roster)
+    qa = [qa_home, weekly, phone_queue, calibration, qa_log, questions_disputes, historical, my_dashboard,
+          team_lead_dashboard]
+    nav = {"Scorecard": scorecard, "QA": qa, "Coming soon": coming}
+    if sc.is_manager():
+        nav["Admin"] = [sc_settings]
+elif evaluator:
+    # Phone evaluators (e.g. the third-party evaluator) keep exactly what they had.
+    evaluator_queue = P("pages/7_Phone_Queue.py", title="Phone Queue", icon="📞", default=True)
+    nav = [evaluator_queue, calibration]
     if opened_from_link(EVALUATOR_LINK_PATH):
-        # They signed in on their own sign-in page; its address now forwards to
-        # the Phone Queue (hidden from the sidebar).
         def forward_to_queue():
             st.switch_page(evaluator_queue)
-
-        pages.append(
-            st.Page(forward_to_queue, title="Phone Queue", url_path=EVALUATOR_LINK_PATH, visibility="hidden")
-        )
+        nav.append(P(forward_to_queue, title="Phone Queue", url_path=EVALUATOR_LINK_PATH, visibility="hidden"))
+elif lead or agent:
+    scorecard, qa = [], []
+    if lead:
+        scorecard += [P("pages/sc_overview.py", title="Team overview", icon=":material/groups:",
+                        url_path="team_overview", default=True), sc_card]
+        if sc.can_enter_ratings():
+            scorecard.append(sc_enter)
+        qa.append(team_lead_dashboard)
+    if agent:
+        scorecard.append(P("pages/sc_my.py", title="My scorecard", icon=":material/insights:",
+                           url_path="my_scorecard", default=not lead))
+        qa.append(my_dashboard)
+    nav = {"Scorecard": scorecard, "QA": qa, "Coming soon": coming}
 elif opened_from_link(EVALUATOR_LINK_PATH):
-    # The phone evaluators' own link: only their sign-in page, no sidebar.
-    # (Same shape as the dashboard links: a default page that forwards to the
-    # sign-in page, because a default page always lives at "/" and would not
-    # match the .../Phone_Evaluator address.)
-    pages = dashboard_only_pages(
-        "pages/9_Phone_Evaluator_Sign_In.py", "Phone Evaluator Sign-in", "📞", EVALUATOR_LINK_PATH
-    )
+    # The phone evaluators' own link: only their sign-in page, no menu.
+    ev_signin = P("pages/9_Phone_Evaluator_Sign_In.py", title="Phone Evaluator Sign-in", icon="📞",
+                  url_path=EVALUATOR_LINK_PATH)
+
+    def forward_to_ev_signin():
+        st.switch_page(ev_signin)
+
+    nav = [P(forward_to_ev_signin, title="Phone Evaluator Sign-in", url_path="start", default=True), ev_signin]
     kwargs = {"position": "hidden"}
-elif opened_from_link(TEAM_LEAD_LINK_PATH):
-    pages = dashboard_only_pages(
-        "pages/6_Team_Lead_Dashboard.py", "Team Lead Dashboard", "🧑‍💼", TEAM_LEAD_LINK_PATH
-    )
-    kwargs = {"position": "hidden"}
-elif opened_from_link(AGENT_LINK_PATH):
-    pages = dashboard_only_pages("pages/4_My_Dashboard.py", "My Dashboard", "🙋", AGENT_LINK_PATH)
-    kwargs = {"position": "hidden"}
-elif team_lead_auth.is_signed_in() or agent_auth.is_signed_in():
-    # Whichever of the two is signed in; if someone is signed in to both
-    # (a team lead who also handles tickets), they get both dashboards.
-    signed_in = []
-    if team_lead_auth.is_signed_in():
-        signed_in.append(("pages/6_Team_Lead_Dashboard.py", "Team Lead Dashboard", "🧑‍💼"))
-    if agent_auth.is_signed_in():
-        signed_in.append(("pages/4_My_Dashboard.py", "My Dashboard", "🙋"))
-    pages = [st.Page(f, title=t, icon=i, default=(n == 0)) for n, (f, t, i) in enumerate(signed_in)]
 else:
-    pages = all_pages
+    # Not signed in: only the sign-in page. Old My Dashboard / Team Lead Dashboard
+    # links still work: they open Sign in with the right role picked.
+    home_signin = P("pages/sc_signin.py", title="Sign in", icon=":material/login:", url_path="sign_in", default=True)
+    nav = [home_signin]
+    for path, role in OLD_LINKS.items():
+        def forward(role=role):
+            st.session_state["signin_role"] = role
+            st.switch_page(home_signin)
+        forward.__name__ = "forward_" + path.lower()
+        nav.append(P(forward, title="Sign in", url_path=path, visibility="hidden"))
+    kwargs = {"position": "hidden"}
 
 persist.flush_cookie()
 
+# ---------- who's signed in, and one sign-out for everything ----------
+if reviewer or lead or agent:
+    with st.sidebar:
+        roles = (["Reviewer"] if reviewer else []) + (["Team lead"] if lead else []) + (["Agent"] if agent else [])
+        name = reviewer or (lead or {}).get("name") or (agent or {}).get("name")
+        st.markdown(f"**{name}**  \n{' · '.join(roles)}")
+        if st.button("Sign out of the hub", key="hub_sign_out", use_container_width=True):
+            activity.log("sign_out", "", None)
+            activity.reset()
+            persist.forget()
+            for k in ("reviewer_name", "team_lead_signed_in", "agent_signed_in", "evaluator_signed_in",
+                      "agent_view_as_name", "tl_view_as_name"):
+                st.session_state.pop(k, None)
+            st.rerun()
+
 try:
-    pg = st.navigation(pages, **kwargs)
-except TypeError:  # an older Streamlit without position="hidden": fall back to a one-item sidebar
-    pg = st.navigation(pages)
+    pg = st.navigation(nav, **kwargs)
+except TypeError:  # an older Streamlit without position="hidden"
+    pg = st.navigation(nav)
 pg.run()

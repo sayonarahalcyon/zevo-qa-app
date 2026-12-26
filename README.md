@@ -1,3 +1,29 @@
+# ZEVO Performance Hub
+
+One app for agent performance. **Scorecard** is home: each agent's monthly Zevo Customer Support Scorecard (QA 60%, CSAT 25%, Ticket Handling Time 5%, Schedule Adherence 5%, Slack House Rules Adherence 5%; passing 80%) with a quarterly rollup. **QA** is a section inside it: everything the Ticket QA Sampler below does, unchanged. **CSAT, Schedule Adherence and Slack House Rules** are listed as coming soon; each will get its own section and fill its scorecard rating automatically, the way QA does now.
+
+## Hub: who sees what
+
+Everyone signs in on one page (Sign in) with the same passwords as before.
+
+| Signed in as | Sees |
+|---|---|
+| Agent | My scorecard, My QA dashboard |
+| Team lead | Team overview and Agent scorecards for their team, Team Lead Dashboard |
+| Reviewer (Erwin, Weng, Kristine) | Every Scorecard and QA page |
+| Weng, Kristine | Also Roster and Settings |
+| Phone evaluator | Phone Queue and Calibration only (unchanged) |
+
+Enter ratings (CSAT, THT, Schedule, Slack, and an optional QA override) is open to Weng and Kristine; Settings can switch it on for Erwin or for team leads (their own team only). The old My_Dashboard and Team_Lead_Dashboard links open Sign in with the right role picked.
+
+**QA rating:** the average total score of the agent's non-test QA audits that month, the same Avg Score My Dashboard shows for a monthly period. A manager can override it for a month.
+
+**Setup for the hub:** run `sql/migrations/2026_12_26_scorecard.sql` in Supabase (it creates `scorecard_roster`, `scorecard_scores` and `scorecard_settings`, and seeds the roster). The hub needs the Supabase **service_role** key in `[supabase] key`, because these tables, like `agents` and `qa_entries`, have row level security on.
+
+Scorecard code: `lib/scorecard.py` and `pages/sc_*.py`. Router: `app.py`.
+
+---
+
 # Ticket QA Sampler
 
 ZEVO Support's Intercom ticket QA tool — samples closed Intercom conversations for review, scores them against a 100-point rubric (5 categories for chat, 6 for phone), and tracks results. Replaces the "2026 - ZEVO QA Tracker v2" Google Sheet, which is being sunset — log new QA audits here, not in the sheet.
