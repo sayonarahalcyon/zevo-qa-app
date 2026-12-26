@@ -8,7 +8,9 @@ Who sees what (the pages not listed simply aren't registered for them):
   not signed in   -> Sign in only (plus the phone evaluators' own sign-in link)
   reviewer        -> every Scorecard and QA page; Roster and Settings for Weng and Kristine
   team lead       -> Team overview and Agent scorecards for their team, Team Lead Dashboard
-  agent           -> My scorecard, My Dashboard
+  agent           -> My scorecard, My year-end review, My Dashboard
+  year-end review -> Weng and Kristine write; each person sees their own once shared;
+                     team leads read their team's when Settings allows
   phone evaluator -> Phone Queue and Calibration only (unchanged)
 See README.md for setup and sql/schema.sql for the tables.
 """
@@ -18,6 +20,7 @@ from urllib.parse import urlparse
 import streamlit as st
 
 from lib import activity, agent_auth, auth, evaluator_auth, persist, team_lead_auth
+from lib import reviews as rv
 from lib import scorecard as sc
 
 EVALUATOR_LINK_PATH = "Phone_Evaluator"  # phone evaluators' sign-in page, shared with them
@@ -58,6 +61,9 @@ sc_my = P("pages/sc_my.py", title="My scorecard", icon=":material/insights:", ur
 sc_card = P("pages/sc_card.py", title="Agent scorecards", icon=":material/badge:", url_path="agent_scorecards")
 sc_enter = P("pages/sc_enter.py", title="Enter ratings", icon=":material/edit_note:", url_path="enter_ratings")
 sc_roster = P("pages/sc_roster.py", title="Roster", icon=":material/list_alt:", url_path="roster")
+yr_reviews = P("pages/yr_reviews.py", title="Year-end reviews", icon=":material/workspace_premium:",
+               url_path="year_end_reviews")
+yr_my = P("pages/yr_my.py", title="My year-end review", icon=":material/workspace_premium:", url_path="my_year_end_review")
 sc_settings = P("pages/sc_settings.py", title="Settings", icon=":material/settings:", url_path="settings")
 
 qa_home = P("pages/0_Home.py", title="QA overview", icon="🏠")
@@ -94,7 +100,10 @@ if reviewer:
         scorecard.append(sc_roster)
     qa = [qa_home, weekly, phone_queue, calibration, qa_log, questions_disputes, historical, my_dashboard,
           team_lead_dashboard]
-    nav = {"Scorecard": scorecard, "QA": qa, "Coming soon": coming}
+    year_end = ([yr_reviews] if rv.can_write() else []) + ([yr_my] if rv.self_member() else [])
+    nav = {"Scorecard": scorecard, "Year-end review": year_end, "QA": qa, "Coming soon": coming}
+    if not year_end:
+        nav.pop("Year-end review")
     if sc.is_manager():
         nav["Admin"] = [sc_settings]
 elif evaluator:
@@ -117,7 +126,10 @@ elif lead or agent:
         scorecard.append(P("pages/sc_my.py", title="My scorecard", icon=":material/insights:",
                            url_path="my_scorecard", default=not lead))
         qa.append(my_dashboard)
-    nav = {"Scorecard": scorecard, "QA": qa, "Coming soon": coming}
+    year_end = ([yr_reviews] if lead and rv.team_leads_can_view() else []) + ([yr_my] if rv.self_member() else [])
+    nav = {"Scorecard": scorecard, "Year-end review": year_end, "QA": qa, "Coming soon": coming}
+    if not year_end:
+        nav.pop("Year-end review")
 elif opened_from_link(EVALUATOR_LINK_PATH):
     # The phone evaluators' own link: only their sign-in page, no menu.
     ev_signin = P("pages/9_Phone_Evaluator_Sign_In.py", title="Phone Evaluator Sign-in", icon="📞",
