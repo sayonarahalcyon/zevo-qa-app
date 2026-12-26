@@ -11,7 +11,8 @@ Who sees what (the pages not listed simply aren't registered for them):
   agent           -> My scorecard, My year-end review, My Dashboard
   year-end review -> Weng and Kristine write; each person sees their own once shared;
                      team leads read their team's when Settings allows
-  phone evaluator -> Phone Queue and Calibration only (unchanged)
+  phone evaluator -> Phone Queue and Calibration only, from their own link (unchanged)
+  Weng only       -> View as (lib/viewas.py): see the hub as an agent, team lead, Erwin or Kristine, read-only
 See README.md for setup and sql/schema.sql for the tables.
 """
 
@@ -19,7 +20,7 @@ from urllib.parse import urlparse
 
 import streamlit as st
 
-from lib import activity, agent_auth, auth, evaluator_auth, persist, team_lead_auth
+from lib import activity, agent_auth, auth, evaluator_auth, persist, team_lead_auth, viewas
 from lib import reviews as rv
 from lib import scorecard as sc
 
@@ -64,6 +65,7 @@ sc_roster = P("pages/sc_roster.py", title="Roster", icon=":material/list_alt:", 
 yr_reviews = P("pages/yr_reviews.py", title="Year-end reviews", icon=":material/workspace_premium:",
                url_path="year_end_reviews")
 yr_my = P("pages/yr_my.py", title="My year-end review", icon=":material/workspace_premium:", url_path="my_year_end_review")
+hub_view_as = P("pages/hub_view_as.py", title="View as", icon=":material/visibility:", url_path="view_as")
 sc_settings = P("pages/sc_settings.py", title="Settings", icon=":material/settings:", url_path="settings")
 
 qa_home = P("pages/0_Home.py", title="QA overview", icon="🏠")
@@ -104,8 +106,9 @@ if reviewer:
     nav = {"Scorecard": scorecard, "Year-end review": year_end, "QA": qa, "Coming soon": coming}
     if not year_end:
         nav.pop("Year-end review")
-    if sc.is_manager():
-        nav["Admin"] = [sc_settings]
+    admin = ([sc_settings] if sc.is_manager() else []) + ([hub_view_as] if viewas.can_use() and not viewas.active() else [])
+    if admin:
+        nav["Admin"] = admin
 elif evaluator:
     # Phone evaluators (e.g. the third-party evaluator) keep exactly what they had.
     evaluator_queue = P("pages/7_Phone_Queue.py", title="Phone Queue", icon="📞", default=True)
@@ -162,16 +165,25 @@ if reviewer or lead or agent:
         name = reviewer or (lead or {}).get("name") or (agent or {}).get("name")
         st.markdown(f"**{name}**  \n{' · '.join(roles)}")
         if st.button("Sign out of the hub", key="hub_sign_out", use_container_width=True):
+            viewas.stop()  # sign Weng herself out, not the person she was viewing as
             activity.log("sign_out", "", None)
             activity.reset()
             persist.forget()
             for k in ("reviewer_name", "team_lead_signed_in", "agent_signed_in", "evaluator_signed_in",
-                      "agent_view_as_name", "tl_view_as_name"):
+                      "agent_view_as_name", "tl_view_as_name", viewas.KEY):
                 st.session_state.pop(k, None)
             st.rerun()
+
+viewas.banner()
 
 try:
     pg = st.navigation(nav, **kwargs)
 except TypeError:  # an older Streamlit without position="hidden"
     pg = st.navigation(nav)
+
+# Starting or ending View as changes the menu: open the new menu's first page.
+if st.session_state.pop(viewas.JUMP, False):
+    pages = [q for group in (nav.values() if isinstance(nav, dict) else [nav]) for q in group]
+    home = next((q for q in pages if getattr(q, "_default", False)), pages[0])
+    st.switch_page(home)
 pg.run()
