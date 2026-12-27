@@ -1,5 +1,8 @@
-"""Year-end review · My year-end review: the signed-in person's own review,
-once their reviewer shares it. They add comments and sign off here."""
+"""Year-end review · My year-end review: the signed-in person's own review.
+
+Before the reviewer shares it, this is where they fill in and submit their
+self-review (open to everyone for the current year). Once shared, they read the
+final review, add comments and sign off."""
 
 from datetime import date
 
@@ -16,8 +19,9 @@ sc.inject_css()
 rv.inject_css()
 
 me = rv.self_member()
-mine = [r for r in rv.list_reviews() if me and r["roster_id"] == me["id"] and r.get("status") in rv.VISIBLE_TO_EMPLOYEE]
-years = sorted({int(r["year"]) for r in mine}, reverse=True) or [date.today().year]
+this_year = date.today().year
+mine = [r for r in rv.list_reviews() if me and r["roster_id"] == me["id"]]
+years = sorted({int(r["year"]) for r in mine} | {this_year}, reverse=True)
 
 top_l, top_r = st.columns([3, 1])
 with top_l:
@@ -29,9 +33,24 @@ if not me:
     st.info("We couldn't find you on the roster yet. Ask Kristine or Weng to add you.")
     st.stop()
 review = next((r for r in mine if int(r["year"]) == int(year)), None)
-if not review:
-    st.info(f"Your {year} review hasn't been shared with you yet. You'll find it here once your reviewer shares it.")
+status = (review or {}).get("status")
+self_state = rv.self_status(review)
+
+# ---------- final review shared: read it, comment, sign ----------
+if review and status in rv.VISIBLE_TO_EMPLOYEE:
+    st.caption(f"Status: {rv.STATUS_LABEL[status]}")
+    rv.render_employee_panel(me, review, year)
     st.stop()
 
-st.caption(f"Status: {rv.STATUS_LABEL[review['status']]}")
-rv.render_employee_panel(me, review, year)
+# ---------- before it's shared: the self-review ----------
+st.markdown(f"**Step 1: your self-review** &nbsp; Status: **{rv.SELF_LABEL[self_state]}**")
+st.caption("Step 2: your reviewer writes their review beside yours and shares it with you here. "
+           "Step 3: you add comments and sign off.")
+if self_state == "submitted":
+    st.success("You've submitted your self-review. Your reviewer will share the final review here. "
+               "If you need to change something, ask them to send it back to you.")
+    rv.render_self(me, review, year)
+elif year != this_year:
+    st.info(f"The {year} self-review is closed.")
+else:
+    rv.render_self_form(me, review, year)

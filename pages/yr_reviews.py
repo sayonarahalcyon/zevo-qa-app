@@ -45,12 +45,15 @@ for m in roster:
     r = rv.get_review(m["id"], year)
     own = rv.is_own(m)
     hidden = (own or lead_view) and (not r or r.get("status") not in rv.VISIBLE_TO_EMPLOYEE)
+    started = bool(r and (r.get("content") or r.get("status") != "draft"))
     rows.append({"Name": m["name"], "Team lead": m.get("team_lead") or "",
-                 "Status": "Not started" if not r else rv.STATUS_LABEL.get(r.get("status"), r.get("status")),
+                 "Self-review": rv.SELF_LABEL[rv.self_status(r)],
+                 "Status": "Not started" if not started else rv.STATUS_LABEL.get(r.get("status"), r.get("status")),
                  "Overall rating": "" if hidden or not r else (rv.content_of(r).get("overall_rating") or ""),
                  "Last saved by": "" if hidden or not r else (r.get("updated_by") or "")})
 df = pd.DataFrame(rows)
-k1, k2, k3, k4 = st.columns(4)
+k1, k2, k3, k4, k5 = st.columns(5)
+k5.metric("Self-reviews in", int((df["Self-review"] == "Submitted").sum()))
 k1.metric("People", len(df))
 k2.metric("Not started", int((df["Status"] == "Not started").sum()))
 k3.metric("In progress", int(df["Status"].isin(["Draft", "With employee", "Employee signed"]).sum()))
@@ -110,9 +113,31 @@ if status in ("employee_signed", "completed"):
 c = rv.content_of(review)
 d = (review or {}).get("details") or {}
 emp = (review or {}).get("employee_input") or {}
-st.markdown(f"**{member['name']} · {year}** &nbsp; Status: **{rv.STATUS_LABEL.get(status, 'Not started')}**")
+shown_status = rv.STATUS_LABEL.get(status) if (review and (review.get("content") or status != "draft")) else "Not started"
+st.markdown(f"**{member['name']} · {year}** &nbsp; Status: **{shown_status}**")
 if status == "shared":
     st.caption(f"{member['name']} can read this review now. Changes you save show up for them straight away.")
+
+self_state = rv.self_status(review)
+sf = rv.self_of(review) if self_state != "not_started" else None
+if self_state == "submitted":
+    with st.expander(f"{member['name']}'s self-review (submitted {rv.fmt_when(emp.get('self_submitted_at'))})",
+                     expanded=True):
+        rv.render_self(member, review, year)
+        if status in (None, "draft"):
+            with st.popover("Send it back to them"):
+                st.write(f"Unlocks the self-review so {member['name']} can change it and submit again.")
+                if st.button("Send back", key=f"yr_selfback_{fkey}"):
+                    e2 = dict(emp)
+                    e2.pop("self_submitted_at", None)
+                    err = rv.save_review({"roster_id": rid, "year": int(year), "employee_input": e2, "updated_by": me})
+                    st.error(f"Could not save: {err}") if err else st.rerun()
+elif self_state == "draft":
+    st.caption(f"{member['name']} has started a self-review but hasn't submitted it yet.")
+else:
+    st.caption(f"{member['name']} hasn't started a self-review yet.")
+if sf and self_state == "submitted" and not any(p.get("action") for p in c["plan"]):
+    c["plan"] = [dict(p) for p in sf["plan"]]  # start from the goals they proposed
 
 quarters = st.multiselect("Quarters to rate", rv.ALL_QUARTERS, default=c["quarters"], key=f"yr_q_{fkey}",
                           help="The template rates Q2 to Q4. Add Q1 for someone who was here all year.")
@@ -157,6 +182,9 @@ with st.form(f"yr_form_{fkey}"):
                             height=90)
         with g3:
             rating = rating_box("Rating", g.get("rating"), f"yr_gr{i}_{fkey}")
+        if sf and self_state == "submitted":
+            st.caption(f"Self-rating: **{sf['goals'][i]['rating'] or 'none'}**. "
+                       f"{sf['goals'][i]['evidence'][:200]}")
         gcm = (emp.get("goal_comments") or [])
         if i < len(gcm) and gcm[i]:
             st.caption(f"Employee comment: {gcm[i]}")
@@ -178,6 +206,8 @@ with st.form(f"yr_form_{fkey}"):
         }
         with q3:
             qrows[q]["rating"] = rating_box("Rating", cur.get("rating"), f"yr_qr_{q}_{fkey}")
+            if sf and self_state == "submitted":
+                st.caption(f"Self: {(sf['quarter_rows'].get(q) or {}).get('rating') or 'none'}")
         qrows[q]["comments"] = q4.text_area("Reviewer comments", value=cur.get("comments") or "",
                                             key=f"yr_qm_{q}_{fkey}", height=90).strip()
 
@@ -189,6 +219,8 @@ with st.form(f"yr_form_{fkey}"):
         k1_.markdown(f"**{x['name']}**  \n<span class='yr-ev'>{x['good']}</span>", unsafe_allow_html=True)
         with k2_:
             r = rating_box("Rating", x.get("rating"), f"yr_cr{i}_{fkey}")
+            if sf and self_state == "submitted":
+                st.caption(f"Self: {sf['competencies'][i]['rating'] or 'none'}")
         cm = k3_.text_area("Examples / comments", value=x.get("comments") or "", key=f"yr_cm{i}_{fkey}", height=80)
         comps.append({"name": x["name"], "good": x["good"], "rating": r, "comments": cm.strip()})
 
