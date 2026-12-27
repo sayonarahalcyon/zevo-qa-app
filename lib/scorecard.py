@@ -21,6 +21,7 @@ from datetime import date, datetime, timezone
 import streamlit as st
 
 from lib import db
+from lib import house_rules
 
 METRICS = [
     {"k": "qa", "name": "QA", "short": "QA", "w": 60,
@@ -35,7 +36,7 @@ METRICS = [
              "at least 4 hours before the start of the shift if unable to work."},
     {"k": "slack", "name": "Slack House Rules Adherence", "short": "Slack", "w": 5,
      "desc": "Follows Slack house rules, including maintaining accurate status, keeping notifications enabled during "
-             "shift hours, and acknowledging team announcements with a \u2705."},
+             "shift hours, and acknowledging team announcements with an emoji reaction within 72 hours."},
 ]
 MANUAL_METRICS = [m for m in METRICS if m["k"] != "qa"]
 DEFAULT_WEIGHTS = {m["k"]: m["w"] for m in METRICS}
@@ -273,6 +274,14 @@ def effective(member: dict, month: str, scores: dict | None = None) -> dict:
         out["qa"], src = auto, "qa"
     else:
         src = None
+    # Slack: a rating entered by hand wins; otherwise the House Rules figure, once switched on in that page.
+    slack_src, slack_tally = ("override" if out["slack"] is not None else None), None
+    settings = get_settings()
+    if out["slack"] is None and settings.get("slack_auto_fill"):
+        value, slack_tally = house_rules.auto_slack(member["id"], month, settings)
+        if value is not None:
+            out["slack"], slack_src = value, "house_rules"
+    out.update(slack_source=slack_src, slack_tally=slack_tally)
     out.update(qa_source=src, qa_auto=auto, qa_count=n, weights=rec.get("weights") or DEFAULT_WEIGHTS,
                notes=rec.get("notes"), has_entry=bool(rec))
     return out
@@ -403,6 +412,10 @@ def render_scorecard(member: dict, month: str, scores: dict | None = None) -> No
                 src = '<br><span class="sc-src man">Entered by manager</span>'
             else:
                 src = '<br><span class="sc-src man">No QA audits this month</span>'
+        elif m["k"] == "slack" and eff["slack_source"] == "house_rules":
+            t = eff["slack_tally"]
+            counted = t["on_time"] + t["late"] + t["missed"]
+            src = f'<br><span class="sc-src auto">House Rules, {t["on_time"]} of {counted} on time</span>'
         else:
             src = '<br><span class="sc-src man">Entered by manager</span>'
         body += (f'<tr><td><strong>{e(m["name"])}</strong>{src}</td><td>{e(m["desc"])}</td>'
@@ -460,7 +473,7 @@ def render_scorecard(member: dict, month: str, scores: dict | None = None) -> No
         for i in range(11, -1, -1):
             hm = f"{(idx - i) // 12}-{(idx - i) % 12 + 1:02d}"
             ef = effective(member, hm, scores)
-            if ef["has_entry"] or ef["qa"] is not None:
+            if ef["has_entry"] or ef["qa"] is not None or ef["slack_source"]:
                 rows.append({"Month": month_label(hm), "key": hm, "Overall": overall(ef), "QA": ef["qa"]})
         if not rows:
             st.caption("No months scored yet.")

@@ -5,6 +5,7 @@ lists this page for them, and the check is repeated here."""
 
 import streamlit as st
 
+from lib import house_rules
 from lib import scorecard as sc
 from lib import ui
 
@@ -41,6 +42,12 @@ auto, n = sc.qa_auto(member, month)
 st.info(f"QA from the QA section: **{sc.fmt(auto)}** from {n} audit{'s' if n != 1 else ''}."
         if auto is not None else "No QA audits for this agent this month.")
 
+slack_auto = None
+if sc.get_settings().get("slack_auto_fill"):
+    slack_auto, _ = house_rules.auto_slack(rid, month, sc.get_settings())
+if slack_auto is not None:
+    st.info(f"Slack House Rules figure: **{sc.fmt(slack_auto)}**. Leave the Slack box blank to use it.")
+
 fkey = f"{rid}_{month}"
 with st.form(f"sc_entry_{fkey}"):
     vals = {}
@@ -51,13 +58,16 @@ with st.form(f"sc_entry_{fkey}"):
         vals[m["k"]] = col.number_input(
             label, min_value=0.0, max_value=100.0, value=default, step=0.1, format="%.2f",
             placeholder="0 to 100", key=f"sc_in_{m['k']}_{fkey}",
-            help="Leave blank to use the QA section's average." if m["k"] == "qa" else None,
+            help="Leave blank to use the QA section's average." if m["k"] == "qa"
+            else "Leave blank to use the Slack House Rules figure." if m["k"] == "slack" and slack_auto is not None
+            else None,
         )
     notes = st.text_area("Notes (optional)", value=(rec or {}).get("notes") or "", key=f"sc_notes_{fkey}")
     saved = st.form_submit_button("Save ratings", type="primary")
 
 if saved:
-    missing = [m["name"] for m in sc.MANUAL_METRICS if vals[m["k"]] is None]
+    missing = [m["name"] for m in sc.MANUAL_METRICS if vals[m["k"]] is None
+               and not (m["k"] == "slack" and slack_auto is not None)]
     if missing:
         st.error("Enter a rating between 0 and 100 for: " + ", ".join(missing) + ".")
     else:

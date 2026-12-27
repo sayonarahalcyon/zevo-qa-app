@@ -1,6 +1,6 @@
 # ZEVO Performance Hub
 
-One app for agent performance. **Scorecard** is home: each agent's monthly Zevo Customer Support Scorecard (QA 60%, CSAT 25%, Ticket Handling Time 5%, Schedule Adherence 5%, Slack House Rules Adherence 5%; passing 80%) with a quarterly rollup. **QA** is a section inside it: everything the Ticket QA Sampler below does, unchanged. **CSAT, Schedule Adherence and Slack House Rules** are listed as coming soon; each will get its own section and fill its scorecard rating automatically, the way QA does now.
+One app for agent performance. **Scorecard** is home: each agent's monthly Zevo Customer Support Scorecard (QA 60%, CSAT 25%, Ticket Handling Time 5%, Schedule Adherence 5%, Slack House Rules Adherence 5%; passing 80%) with a quarterly rollup. **QA** is a section inside it: everything the Ticket QA Sampler below does, unchanged. **Slack House Rules** records who acknowledged each announcement (see below). **CSAT and Schedule Adherence** are listed as coming soon; each will get its own section and fill its scorecard rating automatically, the way QA does now.
 
 ## Hub: who sees what
 
@@ -19,6 +19,20 @@ Enter ratings (CSAT, THT, Schedule, Slack, and an optional QA override) is open 
 **QA rating:** the average total score of the agent's non-test QA audits that month, the same Avg Score My Dashboard shows for a monthly period. A manager can override it for a month.
 
 **Setup for the hub:** run `sql/migrations/2026_12_26_scorecard.sql` in Supabase (it creates `scorecard_roster`, `scorecard_scores` and `scorecard_settings`, and seeds the roster). The hub needs the Supabase **service_role** key in `[supabase] key`, because these tables, like `agents` and `qa_entries`, have row level security on.
+
+## Slack House Rules
+
+Any emoji reaction within 72 hours of a post counts, even if it's removed later. Rating = on time ÷ (on time + late + missed); exempt and unverifiable posts are left out; a post belongs to the month (Central time) it was posted in. Scoring starts `2027-01-01` (`slack_score_from` in `scorecard_settings`).
+
+Setup, in this order:
+
+1. Run `sql/migrations/2026_12_27b_slack_house_rules.sql` in Supabase. It adds `slack_*` tables only. Then add the channels and priority authors (see the note in that file).
+2. In Supabase, Edge Functions: create `slack-house-rules` from `supabase/functions/slack-house-rules/index.ts`, with **Verify JWT off**.
+3. Create the Slack app from `slack/house-rules-manifest.json` and install it to the workspace.
+4. Add the function secrets `SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET` and `SWEEP_SECRET` (a long random string). Never commit them.
+5. Invite the app to each tracked channel (`/invite @ZEVO House Rules`). Don't invite it to channels shared with another organization.
+6. Schedule the hourly catch-up (Database, Cron): a POST to the function with header `x-sweep-secret`. Send `{"days": 30}` once to load recent posts for reference.
+7. In the hub, Slack House Rules: link any unmatched Slack accounts, add Hebron under Setup, check results against Slack, then switch on scorecard filling.
 
 Scorecard code: `lib/scorecard.py` and `pages/sc_*.py`. Router: `app.py`.
 

@@ -1,14 +1,16 @@
 """ZEVO Performance Hub: entrypoint and page router.
 
 The Scorecard is the home of the hub; QA (everything the ZEVO QA app did) is
-a section inside it; CSAT, Schedule Adherence and Slack House Rules are
-"coming soon" sections that will feed the scorecard as they're built.
+a section inside it; Slack House Rules (lib/house_rules.py) records who
+acknowledged each announcement; CSAT and Schedule Adherence are "coming soon"
+sections that will feed the scorecard as they're built.
 
 Who sees what (the pages not listed simply aren't registered for them):
   not signed in   -> Sign in only (plus the phone evaluators' own sign-in link)
   reviewer        -> every Scorecard and QA page; Roster and Settings for Weng and Kristine
   team lead       -> Team overview and Agent scorecards for their team, Team Lead Dashboard
   agent           -> My scorecard, My year-end review, My Dashboard
+  Slack House Rules -> agents see their own, team leads their team, reviewers everyone
   year-end review -> Weng and Kristine write; each person sees their own once shared;
                      team leads read their team's when Settings allows
   phone evaluator -> Phone Queue and Calibration only, from their own link (unchanged)
@@ -61,6 +63,7 @@ sc_overview = P("pages/sc_overview.py", title="Team overview", icon=":material/g
 sc_my = P("pages/sc_my.py", title="My scorecard", icon=":material/insights:", url_path="my_scorecard")
 sc_card = P("pages/sc_card.py", title="Agent scorecards", icon=":material/badge:", url_path="agent_scorecards")
 sc_enter = P("pages/sc_enter.py", title="Enter ratings", icon=":material/edit_note:", url_path="enter_ratings")
+hr_rules = P("pages/hr_rules.py", title="Slack House Rules", icon=":material/forum:", url_path="slack_house_rules")
 sc_roster = P("pages/sc_roster.py", title="Roster", icon=":material/list_alt:", url_path="roster")
 yr_reviews = P("pages/yr_reviews.py", title="Year-end reviews", icon=":material/workspace_premium:",
                url_path="year_end_reviews")
@@ -83,8 +86,6 @@ coming = [
       title="CSAT", icon=":material/sentiment_satisfied:", url_path="csat"),
     P(coming_soon("Schedule Adherence", "Schedule Adherence will get its own section here."),
       title="Schedule Adherence", icon=":material/event_available:", url_path="schedule_adherence"),
-    P(coming_soon("Slack House Rules", "Slack House Rules Adherence will get its own section here."),
-      title="Slack House Rules", icon=":material/forum:", url_path="slack_house_rules"),
 ]
 
 reviewer = auth.current_reviewer()
@@ -98,6 +99,7 @@ if reviewer:
                    url_path="team_overview", default=True), sc_card]
     if sc.can_enter_ratings():
         scorecard.append(sc_enter)
+    scorecard.append(hr_rules)
     if sc.is_manager():
         scorecard.append(sc_roster)
     qa = [qa_home, weekly, phone_queue, calibration, qa_log, questions_disputes, historical, my_dashboard,
@@ -129,6 +131,7 @@ elif lead or agent:
         scorecard.append(P("pages/sc_my.py", title="My scorecard", icon=":material/insights:",
                            url_path="my_scorecard", default=not lead))
         qa.append(my_dashboard)
+    scorecard.append(hr_rules)
     year_end = ([yr_reviews] if lead and rv.team_leads_can_view() else []) + ([yr_my] if rv.self_member() else [])
     nav = {"Scorecard": scorecard, "Year-end review": year_end, "QA": qa, "Coming soon": coming}
     if not year_end:

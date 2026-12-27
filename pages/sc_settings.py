@@ -49,7 +49,8 @@ with st.container(border=True):
     st.caption("Each metric is entered by hand until its own section is built, then it fills in automatically.")
     src = {"qa": ("QA section, monthly average", "Automatic"), "csat": ("Entered by manager", "Section coming"),
            "tht": ("Entered by manager", "Manual"), "sched": ("Entered by manager", "Section coming"),
-           "slack": ("Entered by manager", "Section coming")}
+           "slack": (("Slack House Rules, or entered by manager", "Automatic")
+                     if sc.get_settings().get("slack_auto_fill") else ("Entered by manager", "Switch on in Slack House Rules"))}
     st.dataframe(pd.DataFrame([{"Metric": m["name"], "Weight": f"{m['w']}%", "Source": src[m["k"]][0],
                                 "Status": src[m["k"]][1]} for m in sc.METRICS]),
                  hide_index=True, use_container_width=True)
