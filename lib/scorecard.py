@@ -282,8 +282,12 @@ def effective(member: dict, month: str, scores: dict | None = None) -> dict:
         if value is not None:
             out["slack"], slack_src = value, "house_rules"
     out.update(slack_source=slack_src, slack_tally=slack_tally)
+    imported = rec.get("overall_imported")
+    if src == "override" and rec.get("source"):
+        src = "imported"
     out.update(qa_source=src, qa_auto=auto, qa_count=n, weights=rec.get("weights") or DEFAULT_WEIGHTS,
-               notes=rec.get("notes"), has_entry=bool(rec))
+               notes=rec.get("notes"), has_entry=bool(rec),
+               imported=float(imported) if imported is not None else None, source=rec.get("source"))
     return out
 
 
@@ -295,7 +299,9 @@ def overall(eff: dict | None):
     for m in METRICS:
         v = eff.get(m["k"])
         if v is None:
-            return None
+            # Months loaded from an older sheet (e.g. CC DATA BANK) keep that sheet's overall
+            # until all five ratings are entered here.
+            return eff.get("imported")
         total += float(v) * float(w.get(m["k"], m["w"])) / 100
     return total
 
@@ -408,6 +414,8 @@ def render_scorecard(member: dict, month: str, scores: dict | None = None) -> No
             if eff["qa_source"] == "qa":
                 n = eff["qa_count"]
                 src = f'<br><span class="sc-src auto">QA section, average of {n} audit{"s" if n != 1 else ""}</span>'
+            elif eff["qa_source"] == "imported":
+                src = f'<br><span class="sc-src man">Imported from {e(eff["source"])}</span>'
             elif eff["qa_source"] == "override":
                 src = '<br><span class="sc-src man">Entered by manager</span>'
             else:
@@ -416,10 +424,15 @@ def render_scorecard(member: dict, month: str, scores: dict | None = None) -> No
             t = eff["slack_tally"]
             counted = t["on_time"] + t["late"] + t["missed"]
             src = f'<br><span class="sc-src auto">House Rules, {t["on_time"]} of {counted} on time</span>'
+        elif eff.get("source") and rt is not None:
+            src = f'<br><span class="sc-src man">Imported from {e(eff["source"])}</span>'
+        elif eff.get("source"):
+            src = '<br><span class="sc-src man">Not recorded in the sheet</span>'
         else:
             src = '<br><span class="sc-src man">Entered by manager</span>'
+        pending = "Not recorded" if eff.get("source") else "Pending"
         body += (f'<tr><td><strong>{e(m["name"])}</strong>{src}</td><td>{e(m["desc"])}</td>'
-                 f'<td class="n">{wt:.0f}%</td><td class="n">{fmt(rt, 1) if rt is not None else "Pending"}</td>'
+                 f'<td class="n">{wt:.0f}%</td><td class="n">{fmt(rt, 1) if rt is not None else pending}</td>'
                  f'<td class="n">{fmt(sc)}</td></tr>')
     notes = (f'<div style="padding:12px 20px;border-top:1px solid #E8EEF5"><strong>Notes</strong>'
              f'<div style="white-space:pre-wrap">{e(eff["notes"])}</div></div>') if eff.get("notes") else ""
@@ -449,7 +462,10 @@ def render_scorecard(member: dict, month: str, scores: dict | None = None) -> No
   </div>
   {notes}
 </div>""", unsafe_allow_html=True)
-    if s is None and eff["qa"] is not None:
+    if eff.get("imported") is not None and any(eff.get(m["k"]) is None for m in METRICS):
+        st.caption(f"Overall score imported from {eff['source'] or 'an older sheet'}, as reported at the time. "
+                   "Ratings it didn't record show as Not recorded. Entering all five here replaces it.")
+    elif s is None and eff["qa"] is not None:
         st.caption("QA is in. The overall score appears once the other four ratings for this month are entered.")
 
     left, right = st.columns(2)
