@@ -30,7 +30,7 @@ Setup, in this order:
 2. In Supabase, Edge Functions: create `slack-house-rules` from `supabase/functions/slack-house-rules/index.ts`, with **Verify JWT off**.
 3. Create the Slack app from `slack/house-rules-manifest.json` and install it to the workspace.
 4. Add the function secrets `SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET` and `SWEEP_SECRET` (a long random string). Never commit them.
-5. Invite the app to each tracked channel (`/invite @ZEVO House Rules`). Don't invite it to channels shared with another organization.
+5. Invite the app to each tracked channel (`/invite @ZEVO Roll Call`). Don't invite it to channels shared with another organization.
 6. Schedule the hourly catch-up (Database, Cron): a POST to the function with header `x-sweep-secret`. Send `{"days": 30}` once to load recent posts for reference.
 7. In the hub, Slack House Rules: link any unmatched Slack accounts, add Hebron under Setup, check results against Slack, then switch on scorecard filling.
 

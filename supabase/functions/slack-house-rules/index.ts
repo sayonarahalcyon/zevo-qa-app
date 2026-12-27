@@ -1,4 +1,4 @@
-// ZEVO House Rules collector. One Supabase Edge Function with no dependencies,
+// ZEVO Roll Call collector. One Supabase Edge Function with no dependencies,
 // so it can be pasted into the dashboard editor. Turn "Verify JWT" OFF for it.
 //
 //   Slack events  -> records new announcements and reactions as they happen
@@ -280,7 +280,7 @@ async function validSignature(req: Request, raw: string): Promise<boolean> {
 }
 
 export async function handle(req: Request): Promise<Response> {
-  if (req.method !== "POST") return new Response("ZEVO House Rules collector", { status: 200 });
+  if (req.method !== "POST") return new Response("ZEVO Roll Call collector", { status: 200 });
   const raw = await req.text();
   let body: any = {};
   try { body = raw ? JSON.parse(raw) : {}; } catch (_) { return new Response("bad request", { status: 400 }); }

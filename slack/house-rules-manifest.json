@@ -1,10 +1,10 @@
 {
   "display_information": {
-    "name": "ZEVO House Rules",
+    "name": "ZEVO Roll Call",
     "description": "Records who reacted to team announcements, for the agent scorecard."
   },
   "features": {
-    "bot_user": { "display_name": "ZEVO House Rules", "always_online": false }
+    "bot_user": { "display_name": "ZEVO Roll Call", "always_online": false }
   },
   "oauth_config": {
     "scopes": {
