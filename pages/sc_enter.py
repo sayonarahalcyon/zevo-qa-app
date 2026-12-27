@@ -62,16 +62,25 @@ with st.form(f"sc_entry_{fkey}"):
             else "Leave blank to use the Slack House Rules figure." if m["k"] == "slack" and slack_auto is not None
             else None,
         )
+    imported_val = None
+    if rec and rec.get("overall_imported") is not None:
+        imported_val = st.number_input(
+            f"Overall score imported from {rec.get('source') or 'an older sheet'}", min_value=0.0, max_value=100.0,
+            value=float(rec["overall_imported"]), step=0.01, format="%.2f", key=f"sc_in_imp_{fkey}",
+            help="Used as this month's overall until all five ratings are filled in.")
     notes = st.text_area("Notes (optional)", value=(rec or {}).get("notes") or "", key=f"sc_notes_{fkey}")
     saved = st.form_submit_button("Save ratings", type="primary")
 
 if saved:
     missing = [m["name"] for m in sc.MANUAL_METRICS if vals[m["k"]] is None
                and not (m["k"] == "slack" and slack_auto is not None)]
+    if imported_val is not None:
+        missing = []  # imported months: the sheet didn't record every rating
     if missing:
         st.error("Enter a rating between 0 and 100 for: " + ", ".join(missing) + ".")
     else:
-        err = sc.upsert_score({"roster_id": rid, "month": month, **vals, "notes": notes.strip(),
+        extra = {"overall_imported": imported_val} if imported_val is not None else {}
+        err = sc.upsert_score({"roster_id": rid, "month": month, **vals, **extra, "notes": notes.strip(),
                                "weights": sc.DEFAULT_WEIGHTS, "updated_by": author, "updated_at": sc._now()})
         if err:
             st.error(f"Could not save: {err}")
