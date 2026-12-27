@@ -303,27 +303,28 @@ def render_review(member: dict, review: dict, ev: dict | None = None, show_emplo
     d = review.get("details") or {}
     emp = review.get("employee_input") or {}
     goal_comments = emp.get("goal_comments") or []
+    sf = self_of(review) if self_status(review) == "submitted" else None
     st.subheader("Review details")
     _table(["Field", "Details"], [
         ["<b>Employee name</b>", _t(member["name"])], ["<b>Job title</b>", _t(d.get("job_title"))],
         ["<b>Department / team</b>", _t(d.get("department"))], ["<b>Reviewer (manager)</b>", _t(d.get("reviewer"))],
         ["<b>Review period</b>", _t(d.get("review_period"))], ["<b>Review date</b>", _t(d.get("review_date"))]])
     st.subheader("Goals review")
-    _table(["Goal", "Key results / evidence", "Rating", "Employee comments"], [
+    _table(["Goal", "Key results / evidence", "Self-rating", "Rating", "Employee comments"], [
         [f"<b>{i + 1}. {_t(g['goal'])}</b>" + (f"<br><span class='yr-ev'>{html.escape(evidence_line(ev, g.get('metric')))}</span>"
                                               if ev and g.get("metric") else ""),
-         _t(g.get("evidence")), badge(g.get("rating")),
+         _t(g.get("evidence")), _self_badge(sf, "goals", i), badge(g.get("rating")),
          _t(goal_comments[i] if i < len(goal_comments) else "")] for i, g in enumerate(c["goals"])])
     st.subheader(f"Quarterly performance ({quarter_span(c['quarters'])})")
-    _table(["Quarter", "Key achievements", "Challenges / gaps", "Rating", "Reviewer comments"], [
+    _table(["Quarter", "Key achievements", "Challenges / gaps", "Self-rating", "Rating", "Reviewer comments"], [
         [f"<b>{q}</b>" + (f"<br><span class='yr-ev'>{html.escape(quarter_line(ev, q))}</span>" if ev else ""),
          _t(c["quarter_rows"][q]["achievements"]), _t(c["quarter_rows"][q]["challenges"]),
-         badge(c["quarter_rows"][q]["rating"]), _t(c["quarter_rows"][q]["comments"])]
+         _self_badge(sf, "quarter", q), badge(c["quarter_rows"][q]["rating"]), _t(c["quarter_rows"][q]["comments"])]
         for q in ALL_QUARTERS if q in c["quarters"]])
     st.subheader("Core competencies")
-    _table(["Competency", "What good looks like", "Rating", "Examples / comments"], [
-        [f"<b>{_t(x['name'])}</b>", _t(x["good"]), badge(x.get("rating")), _t(x.get("comments"))]
-        for x in c["competencies"]])
+    _table(["Competency", "What good looks like", "Self-rating", "Rating", "Examples / comments"], [
+        [f"<b>{_t(x['name'])}</b>", _t(x["good"]), _self_badge(sf, "comp", i), badge(x.get("rating")),
+         _t(x.get("comments"))] for i, x in enumerate(c["competencies"])])
     st.subheader("Strengths and development areas")
     st.markdown("**Key strengths**")
     st.markdown(f"<div class='yr-box'>{_t(c['strengths'])}</div>", unsafe_allow_html=True)
@@ -431,16 +432,19 @@ def to_docx(member: dict, review: dict, year: int) -> bytes:
     h("Rating scale")
     table(["Rating", "What it means"], [[(r,), RATING_MEANING[r]] for r in RATINGS])
     h("Goals review")
-    table(["Goal", "Key results / evidence", "Rating", "Employee comments"],
-          [[(f"{i + 1}. {g['goal']}",), g.get("evidence"), g.get("rating"), gc[i] if i < len(gc) else ""]
+    sf = self_of(review) if self_status(review) == "submitted" else None
+    sr = lambda kind, k: _self_rating(sf, kind, k) or ""  # noqa: E731
+    table(["Goal", "Key results / evidence", "Self-rating", "Rating", "Employee comments"],
+          [[(f"{i + 1}. {g['goal']}",), g.get("evidence"), sr("goals", i), g.get("rating"), gc[i] if i < len(gc) else ""]
            for i, g in enumerate(c["goals"])])
     h(f"Quarterly performance ({quarter_span(c['quarters'])})")
-    table(["Quarter", "Key achievements", "Challenges / gaps", "Rating", "Reviewer comments"],
-          [[(q,), c["quarter_rows"][q]["achievements"], c["quarter_rows"][q]["challenges"],
+    table(["Quarter", "Key achievements", "Challenges / gaps", "Self-rating", "Rating", "Reviewer comments"],
+          [[(q,), c["quarter_rows"][q]["achievements"], c["quarter_rows"][q]["challenges"], sr("quarter", q),
             c["quarter_rows"][q]["rating"], c["quarter_rows"][q]["comments"]] for q in ALL_QUARTERS if q in c["quarters"]])
     h("Core competencies")
-    table(["Competency", "What good looks like", "Rating", "Examples / comments"],
-          [[(x["name"],), x["good"], x.get("rating"), x.get("comments")] for x in c["competencies"]])
+    table(["Competency", "What good looks like", "Self-rating", "Rating", "Examples / comments"],
+          [[(x["name"],), x["good"], sr("comp", i), x.get("rating"), x.get("comments")]
+           for i, x in enumerate(c["competencies"])])
     h("Strengths and development areas")
     p = doc.add_paragraph()
     p.add_run("Key strengths: ").bold = True
@@ -463,6 +467,14 @@ def to_docx(member: dict, review: dict, year: int) -> bytes:
     h("Goals and development plan for next period")
     table(["Goal or development action", "How success is measured", "Support needed", "Target date"],
           [[f"{i + 1}. {x['action']}", x["measure"], x["support"], x["target"]] for i, x in enumerate(c["plan"])])
+    if sf:
+        h("Employee self-review")
+        for label, key in (("Key strengths", "strengths"), ("Areas for development", "development")):
+            p = doc.add_paragraph()
+            p.add_run(f"{label}: ").bold = True
+            p.add_run(sf.get(key) or "")
+        table(["Proposed goal or development action", "How success is measured", "Support needed", "Target date"],
+              [[f"{i + 1}. {x['action']}", x["measure"], x["support"], x["target"]] for i, x in enumerate(sf["plan"])])
     h("Employee comments and sign-off")
     p = doc.add_paragraph()
     p.add_run("Employee comments: ").bold = True
@@ -505,6 +517,9 @@ def render_employee_panel(member: dict, review: dict, year: int) -> None:
     """What the employee sees: the review, then their comments and sign-off."""
     ev = year_evidence(member, year)
     render_review(member, review, ev, show_employee=False)
+    if self_status(review) != "not_started":
+        with st.expander("My self-review"):
+            render_self(member, review, year)
     st.subheader("Employee comments and sign-off")
     emp = dict(review.get("employee_input") or {})
     c = content_of(review)
@@ -525,8 +540,9 @@ def render_employee_panel(member: dict, review: dict, year: int) -> None:
             save = b1.form_submit_button("Save comments", use_container_width=True)
             sign = b2.form_submit_button("Sign off", type="primary", use_container_width=True)
         if save or sign:
-            row = {"roster_id": member["id"], "year": int(year),
-                   "employee_input": {"goal_comments": [x.strip() for x in new_gc], "comments": comments.strip()}}
+            merged = dict(review.get("employee_input") or {})  # keeps the self-review
+            merged.update(goal_comments=[x.strip() for x in new_gc], comments=comments.strip())
+            row = {"roster_id": member["id"], "year": int(year), "employee_input": merged}
             if sign:
                 if not agree:
                     st.error("Tick the box to confirm you've discussed the review, then sign off.")
@@ -543,3 +559,178 @@ def render_employee_panel(member: dict, review: dict, year: int) -> None:
         st.markdown(f"<div class='yr-box'>{_t(emp.get('comments'))}</div>", unsafe_allow_html=True)
         render_signoff(review)
     download_button(member, review, year, key=f"yr_dl_emp_{fkey}")
+
+
+
+# ---------------------------------------------------------------------------
+# Self-review: the employee fills in the template (everything but the overall
+# rating) and submits it; the reviewer then writes theirs beside it. Stored in
+# employee_input["self"], submitted time in employee_input["self_submitted_at"].
+# ---------------------------------------------------------------------------
+def blank_self(review: dict | None = None) -> dict:
+    c = content_of(review) if review and review.get("content") else blank_content()
+    return {
+        "goals": [{"goal": g["goal"], "metric": g.get("metric"), "evidence": "", "rating": None} for g in c["goals"]],
+        "quarters": c["quarters"][:],
+        "quarter_rows": {q: {"achievements": "", "challenges": "", "rating": None} for q in ALL_QUARTERS},
+        "competencies": [{"name": n, "good": g, "rating": None, "comments": ""} for n, g in COMPETENCIES],
+        "strengths": "", "development": "",
+        "plan": [{"action": "", "measure": "", "support": "", "target": ""} for _ in range(PLAN_ROWS)],
+    }
+
+
+def self_of(review: dict | None) -> dict:
+    base = blank_self(review)
+    saved = ((review or {}).get("employee_input") or {}).get("self") or {}
+    for k in ("strengths", "development", "quarters"):
+        if saved.get(k) is not None:
+            base[k] = saved[k]
+    for k in ("goals", "competencies", "plan"):
+        for i, row in enumerate(saved.get(k) or []):
+            if i < len(base[k]):
+                base[k][i].update({kk: vv for kk, vv in row.items() if kk not in ("goal", "name", "good", "metric")})
+    for q, row in (saved.get("quarter_rows") or {}).items():
+        if q in base["quarter_rows"]:
+            base["quarter_rows"][q].update(row)
+    return base
+
+
+def self_status(review: dict | None) -> str:
+    emp = (review or {}).get("employee_input") or {}
+    if emp.get("self_submitted_at"):
+        return "submitted"
+    return "draft" if emp.get("self") else "not_started"
+
+
+SELF_LABEL = {"not_started": "Not started", "draft": "In progress", "submitted": "Submitted"}
+
+
+def _self_rating(sf, kind, k):
+    if not sf:
+        return None
+    if kind == "goals":
+        return sf["goals"][k]["rating"] if k < len(sf["goals"]) else None
+    if kind == "quarter":
+        return (sf["quarter_rows"].get(k) or {}).get("rating")
+    return sf["competencies"][k]["rating"] if k < len(sf["competencies"]) else None
+
+
+def _self_badge(sf, kind, k) -> str:
+    return badge(_self_rating(sf, kind, k)) if sf else "<span class='yr-ev'>\u2013</span>"
+
+
+def missing_self(sf: dict) -> list[str]:
+    out = [f"Goal {i + 1}" for i, g in enumerate(sf["goals"]) if not g.get("rating")]
+    out += [q for q in sf["quarters"] if not sf["quarter_rows"].get(q, {}).get("rating")]
+    out += [c["name"] for c in sf["competencies"] if not c.get("rating")]
+    return out
+
+
+def render_self(member: dict, review: dict, year: int) -> None:
+    """The employee's self-review, read-only."""
+    sf = self_of(review)
+    emp = review.get("employee_input") or {}
+    if emp.get("self_submitted_at"):
+        st.caption(f"Submitted {fmt_when(emp['self_submitted_at'])}")
+    _table(["Goal", "Key results / evidence", "Self-rating"],
+           [[f"<b>{i + 1}. {_t(g['goal'])}</b>", _t(g["evidence"]), badge(g["rating"])] for i, g in enumerate(sf["goals"])])
+    _table(["Quarter", "Key achievements", "Challenges / gaps", "Self-rating"],
+           [[f"<b>{q}</b>", _t(sf["quarter_rows"][q]["achievements"]), _t(sf["quarter_rows"][q]["challenges"]),
+             badge(sf["quarter_rows"][q]["rating"])] for q in ALL_QUARTERS if q in sf["quarters"]])
+    _table(["Competency", "Self-rating", "Examples / comments"],
+           [[f"<b>{_t(x['name'])}</b>", badge(x["rating"]), _t(x["comments"])] for x in sf["competencies"]])
+    st.markdown("**Key strengths**")
+    st.markdown(f"<div class='yr-box'>{_t(sf['strengths'])}</div>", unsafe_allow_html=True)
+    st.markdown("**Areas for development**")
+    st.markdown(f"<div class='yr-box'>{_t(sf['development'])}</div>", unsafe_allow_html=True)
+    _table(["Proposed goal or development action", "How success is measured", "Support needed", "Target date"],
+           [[f"{i + 1}. {_t(p['action'])}", _t(p["measure"]), _t(p["support"]), _t(p["target"])]
+            for i, p in enumerate(sf["plan"])])
+
+
+def render_self_form(member: dict, review: dict | None, year: int) -> None:
+    """The employee fills in their self-review: everything in the template except the overall rating."""
+    sf = self_of(review)
+    ev = year_evidence(member, year)
+    fkey = f"{member['id']}_{year}"
+    RATE = [None] + RATINGS
+
+    def rbox(label, value, key):
+        return st.selectbox(label, RATE, index=RATE.index(value) if value in RATE else 0, key=key,
+                            format_func=lambda x: "Choose a rating" if x is None else x)
+
+    st.caption("Fill in each section about your own year, then submit it to your reviewer. Back every rating with "
+               "one or two concrete examples. You can save a draft and come back; once submitted it's locked unless "
+               "your reviewer sends it back.")
+    with st.expander("Rating scale"):
+        for r in RATINGS:
+            st.markdown(f"**{r}**: {RATING_MEANING[r]}")
+    with st.form(f"yr_self_{fkey}"):
+        st.subheader("Goals review")
+        goals = []
+        for i, g in enumerate(sf["goals"]):
+            c1, c2, c3 = st.columns([1.2, 3, 1.3])
+            c1.markdown(f"**{i + 1}. {html.escape(g['goal'])}**")
+            if g.get("metric"):
+                c1.caption(evidence_line(ev, g["metric"]))
+            evid = c2.text_area("Key results / evidence", value=g["evidence"], key=f"yr_sg_e{i}_{fkey}", height=90)
+            with c3:
+                r = rbox("Self-rating", g["rating"], f"yr_sg_r{i}_{fkey}")
+            goals.append({"evidence": evid.strip(), "rating": r})
+        st.subheader("Quarterly performance")
+        qrows = {}
+        for q in [q for q in ALL_QUARTERS if q in sf["quarters"]]:
+            cur = sf["quarter_rows"][q]
+            st.markdown(f"**{q}** &nbsp; <span class='yr-ev'>{quarter_line(ev, q)}</span>", unsafe_allow_html=True)
+            q1, q2, q3 = st.columns([2, 2, 1.2])
+            qrows[q] = {"achievements": q1.text_area("Key achievements", value=cur["achievements"],
+                                                     key=f"yr_sq_a{q}_{fkey}", height=90).strip(),
+                        "challenges": q2.text_area("Challenges / gaps", value=cur["challenges"],
+                                                   key=f"yr_sq_c{q}_{fkey}", height=90).strip()}
+            with q3:
+                qrows[q]["rating"] = rbox("Self-rating", cur["rating"], f"yr_sq_r{q}_{fkey}")
+        st.subheader("Core competencies")
+        comps = []
+        for i, x in enumerate(sf["competencies"]):
+            k1, k2, k3 = st.columns([2, 1.2, 3])
+            k1.markdown(f"**{x['name']}**  \n<span class='yr-ev'>{x['good']}</span>", unsafe_allow_html=True)
+            with k2:
+                r = rbox("Self-rating", x["rating"], f"yr_sc_r{i}_{fkey}")
+            cm = k3.text_area("Examples / comments", value=x["comments"], key=f"yr_sc_m{i}_{fkey}", height=80)
+            comps.append({"rating": r, "comments": cm.strip()})
+        st.subheader("Strengths and development areas")
+        strengths = st.text_area("Key strengths: two or three things you do especially well, each with an example",
+                                 value=sf["strengths"], key=f"yr_s_str_{fkey}", height=110)
+        development = st.text_area("Areas for development: one to three areas you want to focus on next period",
+                                   value=sf["development"], key=f"yr_s_dev_{fkey}", height=110)
+        st.subheader("Goals and development plan for next period")
+        st.caption("Your proposed goals. You'll agree the final plan with your reviewer.")
+        plan = []
+        for i, p in enumerate(sf["plan"]):
+            p1, p2, p3, p4 = st.columns([2.2, 2, 2, 1.2])
+            plan.append({"action": p1.text_input(f"{i + 1}. Goal or development action", value=p["action"],
+                                                 key=f"yr_sp_a{i}_{fkey}").strip(),
+                         "measure": p2.text_input("How success is measured", value=p["measure"],
+                                                  key=f"yr_sp_m{i}_{fkey}").strip(),
+                         "support": p3.text_input("Support needed", value=p["support"], key=f"yr_sp_s{i}_{fkey}").strip(),
+                         "target": p4.text_input("Target date", value=p["target"], key=f"yr_sp_t{i}_{fkey}").strip()})
+        b1, b2 = st.columns(2)
+        save = b1.form_submit_button("Save draft", use_container_width=True)
+        submit = b2.form_submit_button("Submit to my reviewer", type="primary", use_container_width=True)
+    if not (save or submit):
+        return
+    new = {"goals": goals, "quarters": sf["quarters"], "quarter_rows": qrows, "competencies": comps,
+           "strengths": strengths.strip(), "development": development.strip(), "plan": plan}
+    emp = dict((review or {}).get("employee_input") or {})
+    emp["self"] = new
+    missing = missing_self(self_of({"content": (review or {}).get("content"), "employee_input": emp})) if submit else []
+    if submit and not missing:
+        emp["self_submitted_at"] = _now()
+    err = save_review({"roster_id": member["id"], "year": int(year), "employee_input": emp})
+    if err:
+        st.error(f"Could not save: {err}")
+    elif missing:
+        st.warning("Saved as a draft. Before submitting, add a self-rating for: " + ", ".join(missing) + ".")
+    else:
+        st.toast("Submitted to your reviewer" if submit else "Draft saved")
+        st.rerun()
